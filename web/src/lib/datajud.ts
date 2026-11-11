@@ -1,11 +1,17 @@
-import type { Cnj } from "./cnj";
-
 // API Pública do Datajud (CNJ): https://datajud-wiki.cnj.jus.br/api-publica/
 // Só traz metadados de processos públicos; partes e documentos não fazem parte da API.
 
 const BASE = "https://api-publica.datajud.cnj.jus.br";
-// Medido em nov/2026: o próprio Datajud leva 30–50 s por consulta ("took" no corpo da resposta).
-const TIMEOUT_MS = 55_000;
+// Medido em nov/2026: o próprio Datajud leva 30–50 s por consulta ("took" no corpo da resposta), às vezes mais.
+// A rota tem 120 s (route.ts); sobra margem para responder com uma mensagem clara em vez de cair.
+const TIMEOUT_MS = 110_000;
+
+// Só os campos que a tela usa: sem isso o Datajud devolve o documento inteiro
+const FIELDS = [
+  "tribunal", "grau", "classe.nome", "assuntos.nome", "orgaoJulgador.nome", "dataAjuizamento", "sistema.nome",
+  "dataHoraUltimaAtualizacao", "movimentos.nome", "movimentos.dataHora", "movimentos.codigo",
+  "movimentos.complementosTabelados.nome", "movimentos.orgaoJulgador.nome",
+];
 
 export interface Movement {
   date: string;
@@ -56,7 +62,7 @@ export class DatajudError extends Error {
 }
 
 /** Uma entrada por grau de jurisdição em que o processo tramita; lista vazia se não encontrado. */
-export async function fetchProcess(cnj: Cnj, alias: string): Promise<Instance[]> {
+export async function fetchProcess(digits: string, alias: string): Promise<Instance[]> {
   const key = process.env.DATAJUD_API_KEY;
   if (!key) throw new DatajudError("Consulta indisponível: chave do Datajud não configurada no servidor.", 503);
 
@@ -65,12 +71,11 @@ export async function fetchProcess(cnj: Cnj, alias: string): Promise<Instance[]>
     res = await fetch(`${BASE}/api_publica_${alias}/_search`, {
       method: "POST",
       headers: { Authorization: `APIKey ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ query: { term: { numeroProcesso: cnj.digits } }, size: 10 }),
+      body: JSON.stringify({ query: { term: { numeroProcesso: digits } }, size: 10, _source: FIELDS, track_total_hits: false }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
     });
   } catch {
-    throw new DatajudError("O Datajud não respondeu a tempo: a API do CNJ está lenta neste momento.", 504);
+    throw new DatajudError("O Datajud não respondeu em quase 2 minutos: a API do CNJ está lenta neste momento.", 504);
   }
   if (res.status === 401 || res.status === 403) {
     throw new DatajudError("O Datajud recusou a chave de acesso. A chave pública pode ter mudado.", 502);

@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, FileDown, Loader2, Search, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileDown, Loader2, Search, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
+import { checkCnj, courtOf, maskCnj } from "@/lib/cnj";
 import type { Instance } from "@/lib/datajud";
 import { CourtLink, goToUpload } from "./court-link";
 import {
@@ -116,7 +117,7 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
 
 type State =
   | { status: "idle" }
-  | { status: "busy" }
+  | { status: "busy"; attempt: number }
   | { status: "done"; numero: string; instances: Instance[] }
   | { status: "error"; msg: string; limited?: boolean; numero?: string };
 
@@ -125,18 +126,31 @@ const LIMITED = new Set([429, 502, 504]);
 
 const fmtDate = (iso: string | null) => parseDatajudDate(iso)?.toLocaleDateString("pt-BR", { timeZone: "UTC" }) ?? "—";
 
-async function lookup(numero: string): Promise<State> {
+async function request(numero: string): Promise<{ status: number; data: { error?: string; numero?: string; instances?: Instance[] } }> {
+  const res = await fetch("/api/processo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ numero }),
+  });
+  // Se a função estoura o tempo, a Vercel responde com uma página, não com JSON
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+/** Consulta com uma segunda tentativa automática quando o Datajud demora: a busca repetida costuma voltar mais rápido. */
+async function lookup(numero: string, onRetry: () => void): Promise<State> {
   try {
-    const res = await fetch("/api/processo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ numero }),
-    });
-    const data = (await res.json()) as { error?: string; numero?: string; instances?: Instance[] };
-    if (!res.ok || !data.instances) {
-      return { status: "error", msg: data.error ?? "Erro inesperado na consulta.", limited: LIMITED.has(res.status), numero };
+    let r = await request(numero);
+    if (r.status === 504) {
+      onRetry();
+      r = await request(numero);
     }
-    return { status: "done", numero: data.numero!, instances: data.instances };
+    if (r.status >= 200 && r.status < 300 && r.data.instances) {
+      return { status: "done", numero: r.data.numero!, instances: r.data.instances };
+    }
+    const msg = r.data.error
+      ?? (r.status === 504 ? "O Datajud não respondeu a tempo, nem na segunda tentativa: a API do CNJ está lenta neste momento." : `Erro inesperado na consulta (${r.status}).`);
+    return { status: "error", msg, limited: LIMITED.has(r.status), numero };
   } catch {
     return {
       status: "error",
@@ -145,6 +159,22 @@ async function lookup(numero: string): Promise<State> {
         : "Você está offline. A análise de documentos funciona sem internet, mas a consulta ao Datajud precisa de conexão.",
     };
   }
+}
+
+/** Segundos desde que a tentativa começou, para a espera não parecer travada. Remonta a cada tentativa (key). */
+function Elapsed({ attempt }: { attempt: number }) {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setS((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted">
+      <Loader2 className="size-4 animate-spin" aria-hidden />
+      {attempt > 1 ? "O Datajud demorou; tentando de novo" : "Consultando o Datajud"} · {s} s
+      <span className="hidden sm:inline">(a API do CNJ costuma levar de 30 s a 1 min)</span>
+    </p>
+  );
 }
 
 /**
@@ -156,8 +186,11 @@ export function ProcessLookup({ initial = "", onResult, onReport }: {
   onResult: (numero: string, instances: Instance[]) => void;
   onReport: (numero: string) => void;
 }) {
-  const [value, setValue] = useState(initial);
-  const [state, setState] = useState<State>(initial ? { status: "busy" } : { status: "idle" });
+  const [value, setValue] = useState(initial ? maskCnj(initial) : "");
+  const [state, setState] = useState<State>(initial ? { status: "busy", attempt: 1 } : { status: "idle" });
+  const check = checkCnj(value);
+  const digits = value.replace(/\D/g, "").length;
+  const retrying = () => setState({ status: "busy", attempt: 2 });
 
   const finish = (s: State) => {
     setState(s);
@@ -165,34 +198,43 @@ export function ProcessLookup({ initial = "", onResult, onReport }: {
   };
 
   useEffect(() => {
-    if (initial) lookup(initial).then(finish);
+    if (initial) lookup(initial, retrying).then(finish);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- consulta só quando o número pedido muda
   }, [initial]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setState({ status: "busy" });
-    finish(await lookup(value));
+    if (!check.ok) return;
+    setValue(check.cnj.formatted);
+    setState({ status: "busy", attempt: 1 });
+    finish(await lookup(check.cnj.formatted, retrying));
   }
 
   return (
     <div className="space-y-4">
       <form onSubmit={submit} className="flex flex-wrap gap-2">
         <label htmlFor="cnj" className="sr-only">Número do processo (CNJ)</label>
-        <input id="cnj" value={value} onChange={(e) => setValue(e.target.value)} inputMode="numeric"
-          placeholder="0000000-00.0000.0.00.0000"
+        <input id="cnj" value={value} onChange={(e) => setValue(maskCnj(e.target.value))} inputMode="numeric"
+          placeholder="0000000-00.0000.0.00.0000" aria-describedby="cnj-ajuda" autoComplete="off" spellCheck={false}
           className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-accent" />
-        <button type="submit" disabled={state.status === "busy" || !value.trim()}
+        <button type="submit" disabled={state.status === "busy" || !check.ok}
           className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent disabled:opacity-40">
           {state.status === "busy" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Search className="size-4" aria-hidden />}
           Consultar
         </button>
       </form>
+      {/* Retorno enquanto digita: o que falta, o que está errado, ou de qual tribunal é o número */}
+      <p id="cnj-ajuda" className={`-mt-2 flex items-start gap-1.5 text-xs ${check.ok ? "text-accent" : digits >= 20 ? "text-gold" : "text-muted"}`}>
+        {check.ok ? (
+          <>
+            <CheckCircle2 className="mt-px size-3.5 shrink-0" aria-hidden />
+            Número válido · {courtOf(check.cnj.formatted) ?? "tribunal"} · ajuizado em {check.cnj.formatted.slice(11, 15)}
+          </>
+        ) : value ? check.reason : "Cole ou digite o número; os pontos e o traço entram sozinhos."}
+      </p>
 
       <div aria-live="polite">
-        {state.status === "busy" && (
-          <p className="text-sm text-muted">Consultando o Datajud. A API do CNJ costuma levar até um minuto…</p>
-        )}
+        {state.status === "busy" && <Elapsed key={state.attempt} attempt={state.attempt} />}
         {state.status === "error" && (
           <div role="alert" className="rounded-lg border border-line bg-surface p-3 text-sm">
             <p className={state.limited ? "font-semibold text-gold" : undefined}>{state.msg}</p>
