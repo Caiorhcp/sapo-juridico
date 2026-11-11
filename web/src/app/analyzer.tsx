@@ -1,7 +1,7 @@
 "use client";
 
 import { FileDown, Loader2, Upload, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { analyze, loadClassifier, type Analysis } from "@/lib/analyze";
 import type { Instance } from "@/lib/datajud";
 import type { Page } from "@/lib/pdf";
@@ -102,6 +102,18 @@ export function Analyzer() {
     })));
   }
 
+  // /analisar?exemplo=1 (botão da página inicial) já abre com o documento de exemplo analisado.
+  // Lido no efeito, e não com useSearchParams, para a página continuar pré-renderizada.
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("exemplo") !== "1") return;
+    const id = setTimeout(runExample, 0); // fora do corpo do efeito: o run altera estado
+    return () => clearTimeout(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function runExample() {
+    run([{ name: "Exemplo", getPages: async () => EXAMPLE_PAGES }]);
+  }
+
   const current = docs[selected];
 
   return (
@@ -132,7 +144,7 @@ export function Analyzer() {
               className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent disabled:opacity-40">
               Analisar texto
             </button>
-            <button type="button" disabled={!!busy} onClick={() => run([{ name: "Exemplo", getPages: async () => EXAMPLE_PAGES }])}
+            <button type="button" disabled={!!busy} onClick={runExample}
               className="rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-surface disabled:opacity-40">
               Usar documento de exemplo
             </button>

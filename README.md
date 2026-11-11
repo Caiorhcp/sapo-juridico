@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/Caiorhcp/sapo-juridico/actions/workflows/ci.yml/badge.svg)](https://github.com/Caiorhcp/sapo-juridico/actions/workflows/ci.yml)
 
-**Demo: https://sapo-juridico.vercel.app**
+**Site: https://sapo-juridico.vercel.app** (apresentação em português, inglês e espanhol) · **Analisador: https://sapo-juridico.vercel.app/analisar**
 
 Classifica peças processuais, encontra dados pessoais (LGPD) e resume documentos jurídicos **dentro do navegador**. O PDF nunca sai do dispositivo: leitura, OCR, classificação, extração de entidades e anonimização rodam no cliente. O modelo foi treinado com páginas reais de processos do STF rotuladas por especialistas do tribunal.
 
@@ -84,7 +84,7 @@ cd web
 npm install
 echo "DATAJUD_API_KEY=<chave pública em datajud-wiki.cnj.jus.br/api-publica/acesso>" > .env.local
 npm run dev        # http://localhost:3000
-npm test           # 71 testes (Vitest)
+npm test           # 86 testes (Vitest)
 ```
 
 **Treino** (Python 3.12 com [uv](https://docs.astral.sh/uv/)): baixe os três `.parquet` de [`Luciano/victor_lrec_2020_small`](https://huggingface.co/datasets/Luciano/victor_lrec_2020_small) para `data/victor/` (`train.parquet`, `validation.parquet`, `test.parquet`).
@@ -102,7 +102,8 @@ ml/
   train.py           treino, avaliação, exportação do modelo e checagem de paridade
   metrics.json       métricas do conjunto de teste
 web/
-  src/app/           página, analisador, consulta ao Datajud e rota /api/processo
+  src/app/           página inicial (/, /en, /es), analisador (/analisar), consulta ao Datajud e rota /api/processo
+  src/i18n/          textos da página inicial em pt, en e es
   src/lib/           classifier, ner, summarizer, pdf, cnj, datajud (+ testes)
   public/model.json  modelo exportado
 ```

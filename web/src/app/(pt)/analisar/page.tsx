@@ -1,8 +1,31 @@
 import { Cpu, Lock, Scale } from "lucide-react";
+import type { Metadata } from "next";
 import Image from "next/image";
-import { Analyzer } from "./analyzer";
-import { OfflineStatus } from "./offline-status";
-import { ThemeToggle } from "./theme-toggle";
+import Link from "next/link";
+import { absolute } from "@/lib/site";
+import { Analyzer } from "../../analyzer";
+import { OfflineStatus } from "../../offline-status";
+import { ThemeToggle } from "../../theme-toggle";
+
+const DESCRIPTION =
+  "Envie PDFs ou cole o texto: tipo de cada página, ficha do processo, prazos em dias úteis, dados pessoais (LGPD) e Datajud. Tudo no navegador, sem cadastro.";
+
+export const metadata: Metadata = {
+  title: { absolute: "Analisar peça processual – S.A.P.O." },
+  description: DESCRIPTION,
+  alternates: { canonical: "/analisar" },
+  openGraph: { type: "website", siteName: "S.A.P.O.", url: "/analisar", locale: "pt_BR", title: "Analisar peça processual – S.A.P.O.", description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "Analisar peça processual – S.A.P.O.", description: DESCRIPTION },
+};
+
+const BREADCRUMB = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: "S.A.P.O.", item: absolute("/") },
+    { "@type": "ListItem", position: 2, name: "Analisar peça", item: absolute("/analisar") },
+  ],
+};
 
 // Números de ml/metrics.json (teste do VICTOR Small, 95.526 páginas) e da Tabela 2 de Luz de Araujo et al. (LREC 2020)
 const BENCHMARK = [
@@ -22,9 +45,10 @@ const REFERENCES = [
   { label: "Lei Geral de Proteção de Dados (Lei 13.709/2018)", href: "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm" },
 ];
 
-export default function Home() {
+export default function Analisar() {
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-16">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(BREADCRUMB) }} />
       <header className="mb-10 max-w-3xl">
         <div className="mb-3 flex flex-wrap gap-2">
           <p className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs text-muted">
@@ -35,8 +59,10 @@ export default function Home() {
         </div>
         <div className="flex items-center gap-4">
           {/* No tema escuro, o verde-petróleo da logo some no fundo; a placa bege mantém o contraste */}
-          <Image src="/logo.svg" alt="" width={84} height={70} priority unoptimized
-            className="shrink-0 dark:rounded-xl dark:bg-[#f4efe4] dark:p-1.5" />
+          <Link href="/" aria-label="S.A.P.O., página inicial" className="shrink-0">
+            <Image src="/logo.svg" alt="" width={84} height={70} preload unoptimized
+              className="dark:rounded-xl dark:bg-[#f4efe4] dark:p-1.5" />
+          </Link>
           <div>
             <h1 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">S.A.P.O.</h1>
             <p className="mt-1 text-sm font-medium uppercase tracking-wide text-gold">Sistema de Análise de Peças Offline</p>

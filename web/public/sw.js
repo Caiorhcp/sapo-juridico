@@ -1,8 +1,16 @@
 // Service worker do S.A.P.O.: guarda o site, o modelo e o OCR para funcionar sem internet.
 // Só a consulta ao Datajud (/api/*) depende de conexão.
-const CACHE = "sapo-v1";
+const CACHE = "sapo-v2";
+// Páginas guardadas já na instalação: o analisador e a página inicial nos três idiomas
+const PAGES = ["/analisar", "/", "/en", "/es"];
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(PAGES.map((p) => fetch(p).then((res) => cacheable(res) && c.put(p, res)).catch(() => {}))))
+      .then(() => self.skipWaiting()),
+  );
+});
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -22,11 +30,13 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(request, copy));
+          if (cacheable(res)) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(url.pathname, copy)); // sem a query: /analisar?exemplo=1 usa a mesma página
+          }
           return res;
         })
-        .catch(() => caches.match(request).then((hit) => hit ?? caches.match("/"))),
+        .catch(() => caches.match(url.pathname).then((hit) => hit ?? caches.match("/analisar"))),
     );
     return;
   }
@@ -46,9 +56,14 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+// Redirecionamento (ex.: / → /en pelo idioma) não pode ser servido como resposta de navegação
+function cacheable(res) {
+  return res.ok && !res.redirected;
+}
+
 async function fetchAndCache(request) {
   const res = await fetch(request);
-  if (res.ok) {
+  if (cacheable(res)) {
     const copy = res.clone();
     caches.open(CACHE).then((c) => c.put(request, copy));
   }

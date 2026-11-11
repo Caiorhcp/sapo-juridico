@@ -29,7 +29,7 @@ export async function prepareOffline(): Promise<boolean> {
 
   // As requisições passam pelo service worker, que guarda cada resposta
   await Promise.all([
-    fetch("/"),
+    fetch("/analisar"),
     ...loaded.map((u) => fetch(u)),
     loadClassifier(),
     import("pdfjs-dist").then(() => fetch(pdfWorkerUrl())),
